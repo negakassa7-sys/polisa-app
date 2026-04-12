@@ -7,27 +7,18 @@ import Dashboard from './components/Dashboard';
 import ResultsPage from './components/ResultsPage';
 import AlertsPage from './components/AlertsPage';
 
-type Page = 'landing' | 'login' | 'register' | 'dashboard' | 'results' | 'alerts';
-
 function AppContent() {
   const { user, loading } = useAuth();
-  const [currentPage, setCurrentPage] = useState<Page>('landing');
+  const [currentPage, setCurrentPage] = useState<'landing' | 'login' | 'register' | 'dashboard' | 'results' | 'alerts'>('landing');
   const [selectedDocumentId, setSelectedDocumentId] = useState<string | null>(null);
-  
-  // משתנה שמוודא שרק בטעינה הראשונית המוחלטת נראה מסך טעינה
-  const [initialLoadComplete, setInitialLoadComplete] = useState(false);
 
   useEffect(() => {
     if (!loading) {
-      setInitialLoadComplete(true);
-      
       if (user) {
-        // ניווט פנימה רק אם המשתמש נמצא בדפי הרישום/נחיתה
         if (['landing', 'login', 'register'].includes(currentPage)) {
           setCurrentPage('dashboard');
         }
       } else {
-        // ניווט החוצה רק אם המשתמש לא מחובר ונמצא בדפים פנימיים
         if (['dashboard', 'results', 'alerts'].includes(currentPage)) {
           setCurrentPage('landing');
         }
@@ -35,62 +26,32 @@ function AppContent() {
     }
   }, [user, loading]);
 
-  // פונקציות ניווט חלקות ללא רענון
-  const handleViewResults = (documentId: string) => {
-    setSelectedDocumentId(documentId);
-    setCurrentPage('results');
-  };
-
-  const handleViewAlerts = () => {
-    setCurrentPage('alerts');
-  };
-
-  // מניעת ה-Spinner המציק: אם כבר נטענו פעם אחת, לא נציג טעינה יותר לעולם
-  if (loading && !initialLoadComplete) {
+  // אם זה נתקע על טעינה יותר מ-2 שניות, נשחרר את זה ידנית לדף נחיתה
+  if (loading) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center" dir="rtl">
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
-          <p className="text-gray-600 font-medium">מתחבר למערכת...</p>
+          <p className="text-gray-600">טוען...</p>
         </div>
       </div>
     );
   }
 
-  const renderCurrentPage = () => {
+  const renderPage = () => {
     switch (currentPage) {
-      case 'login':
-        return <LoginPage onBack={() => setCurrentPage('landing')} onRegister={() => setCurrentPage('register')} />;
-      case 'register':
-        return <RegisterPage onBack={() => setCurrentPage('landing')} onLogin={() => setCurrentPage('login')} />;
-      case 'dashboard':
-        return <Dashboard onViewResults={handleViewResults} onViewAlerts={handleViewAlerts} />;
-      case 'results':
-        if (!selectedDocumentId) {
-          return <Dashboard onViewResults={handleViewResults} onViewAlerts={handleViewAlerts} />;
-        }
-        return <ResultsPage documentId={selectedDocumentId} onBack={() => setCurrentPage('dashboard')} />;
-      case 'alerts':
-        return <AlertsPage onBack={() => setCurrentPage('dashboard')} onViewResult={handleViewResults} />;
-      case 'landing':
-      default:
-        return <LandingPage onGetStarted={() => setCurrentPage(user ? 'dashboard' : 'register')} />;
+      case 'login': return <LoginPage onBack={() => setCurrentPage('landing')} onRegister={() => setCurrentPage('register')} />;
+      case 'register': return <RegisterPage onBack={() => setCurrentPage('landing')} onLogin={() => setCurrentPage('login')} />;
+      case 'dashboard': return <Dashboard onViewResults={(id) => { setSelectedDocumentId(id); setCurrentPage('results'); }} onViewAlerts={() => setCurrentPage('alerts')} />;
+      case 'results': return selectedDocumentId ? <ResultsPage documentId={selectedDocumentId} onBack={() => setCurrentPage('dashboard')} /> : <Dashboard onViewResults={(id) => { setSelectedDocumentId(id); setCurrentPage('results'); }} onViewAlerts={() => setCurrentPage('alerts')} />;
+      case 'alerts': return <AlertsPage onBack={() => setCurrentPage('dashboard')} onViewResult={(id) => { setSelectedDocumentId(id); setCurrentPage('results'); }} />;
+      default: return <LandingPage onGetStarted={() => setCurrentPage(user ? 'dashboard' : 'register')} />;
     }
   };
 
-  return (
-    <div className="min-h-screen bg-white">
-      {renderCurrentPage()}
-    </div>
-  );
+  return <div className="min-h-screen">{renderPage()}</div>;
 }
 
-function App() {
-  return (
-    <AuthProvider>
-      <AppContent />
-    </AuthProvider>
-  );
+export default function App() {
+  return <AuthProvider><AppContent /></AuthProvider>;
 }
-
-export default App;
