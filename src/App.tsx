@@ -13,6 +13,7 @@ function AppContent() {
   const [selectedDocumentId, setSelectedDocumentId] = useState<string | null>(null);
 
   useEffect(() => {
+    // ניווט אוטומטי רק כשמצב הטעינה מסתיים והמשתמש מזוהה
     if (!loading) {
       if (user) {
         if (['landing', 'login', 'register'].includes(currentPage)) {
@@ -26,18 +27,9 @@ function AppContent() {
     }
   }, [user, loading]);
 
-  // אם זה נתקע על טעינה יותר מ-2 שניות, נשחרר את זה ידנית לדף נחיתה
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center" dir="rtl">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
-          <p className="text-gray-600">טוען...</p>
-        </div>
-      </div>
-    );
-  }
-
+  // ביטלנו את ה-if (loading) שהיה תוקע את המסך
+  // אם המערכת בטעינה, היא פשוט תציג את הדף הנוכחי (landing) עד שהיא תתחבר
+  
   const renderPage = () => {
     switch (currentPage) {
       case 'login': return <LoginPage onBack={() => setCurrentPage('landing')} onRegister={() => setCurrentPage('register')} />;
@@ -53,5 +45,9 @@ function AppContent() {
 }
 
 export default function App() {
-  return <AuthProvider><AppContent /></AuthProvider>;
+  return (
+    <AuthProvider>
+      <AppContent />
+    </AuthProvider>
+  );
 }
