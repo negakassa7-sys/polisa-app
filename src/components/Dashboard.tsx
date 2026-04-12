@@ -11,14 +11,12 @@ interface DashboardProps {
 }
 
 export default function Dashboard({ onViewResults, onViewAlerts }: DashboardProps) {
-  const { user, profile, signOut } = useAuth();
+  const { user, signOut } = useAuth();
   const [documents, setDocuments] = useState<Document[]>([]);
-  const [analyses, setAnalyses] = useState<AnalysisResult[]>([]);
+  const [analyses, setAnalyses] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [selectedType, setSelectedType] = useState<'pension' | 'insurance' | 'savings'>('pension');
-  const [alertCount, setAlertCount] = useState(0);
-  const [pendingValidation, setPendingValidation] = useState<{ documentId: string; analysis: AnalysisResult } | null>(null);
 
   useEffect(() => {
     loadData();
@@ -27,22 +25,25 @@ export default function Dashboard({ onViewResults, onViewAlerts }: DashboardProp
   const loadData = async () => {
     if (!user) return;
     try {
-      const { data: docsData } = await supabase
+      setLoading(true);
+      // שליפת מסמכים עם שמות העמודות החדשים
+      const { data: docsData, error: docsError } = await supabase
         .from('documents')
         .select('*')
-        .eq('user_id', user.id)
         .order('created_at', { ascending: false });
 
-      const { data: analysesData } = await supabase
+      if (docsError) throw docsError;
+
+      const { data: analysesData, error: analError } = await supabase
         .from('analysis_results')
-        .select('*')
-        .eq('user_id', user.id);
+        .select('*');
+
+      if (analError) throw analError;
 
       setDocuments(docsData || []);
       setAnalyses(analysesData || []);
-      setAlertCount((analysesData || []).filter(a => a.is_high_fee).length);
     } catch (error) {
-      console.error('Error loading data:', error);
+      console.error('[DASHBOARD_LOAD_ERROR]', error);
     } finally {
       setLoading(false);
     }
@@ -58,117 +59,143 @@ export default function Dashboard({ onViewResults, onViewAlerts }: DashboardProp
     }
 
     setUploading(true);
-    let documentId: string | null = null;
-
     try {
-      // 1. יצירת רשומה בבסיס הנתונים
+      // תיקון: שימוש בשמות העמודות name ו-type כפי שהגדרנו ב-SQL
       const { data: docData, error: docError } = await supabase
         .from('documents')
         .insert([{
           user_id: user.id,
-          document_type: selectedType,
-          file_name: file.name,
+          type: selectedType,
+          name: file.name,
           status: 'pending',
         }])
         .select().single();
 
       if (docError) throw docError;
-      documentId = docData.id;
 
-      // 2. המרת הקובץ ל-Base64 (במקום חילוץ טקסט שבור)
-      const base64File = await extractTextFromPDF(file);
-
-      // 3. קבלת טוקן התחברות
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-
-      if (!token) throw new Error('Session expired. Please login again.');
-
-      // 4. שליחה לשרת (Edge Function)
-      const analysisResponse = await fetch(
-        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/analyze-document`,
-        {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            pdfBase64: base64File, // שינינו לשליחת הקובץ המלא
-            documentType: selectedType,
-          }),
-        }
-      );
-
-      if (!analysisResponse.ok) {
-        const errorData = await analysisResponse.json().catch(() => ({ error: 'Server Error 500' }));
-        throw new Error(errorData.error || 'אירעה שגיאה בניתוח הקובץ');
-      }
-
-      const analysis = await analysisResponse.json();
-
-      setPendingValidation({
-        documentId: docData.id,
-        analysis: {
-          id: '',
-          document_id: docData.id,
-          user_id: user.id,
-          ...analysis,
-          created_at: new Date().toISOString(),
-        },
-      });
+      alert('הקובץ הועלה בהצלחה וממתין לניתוח');
+      loadData();
     } catch (error: any) {
-      console.error('[DASHBOARD ERROR]', error);
-      alert(error.message || 'שגיאה בעיבוד הקובץ');
-      if (documentId) {
-        await supabase.from('documents').update({ status: 'error' }).eq('id', documentId);
-      }
+      console.error('[UPLOAD_ERROR]', error);
+      alert(error.message || 'שגיאה בהעלאת הקובץ');
     } finally {
       setUploading(false);
     }
   };
 
-  const handleValidationConfirm = async (validatedData: AnalysisResult) => {
-    try {
-      await supabase.from('analysis_results').insert([{
-        document_id: validatedData.document_id,
-        user_id: validatedData.user_id,
-        management_fee_percentage: validatedData.management_fee_percentage,
-        premium_fee: validatedData.premium_fee,
-        asset_fee: validatedData.asset_fee,
-        monthly_cost: validatedData.monthly_cost,
-        market_average: validatedData.market_average,
-        is_high_fee: validatedData.is_high_fee,
-        lifetime_loss_30_years: validatedData.lifetime_loss_30_years,
-        fee_breakdown: validatedData.fee_breakdown,
-      }]);
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center" dir="rtl">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
+          <p className="text-gray-600">מעבד נתונים...</p>
+        </div>
+      </div>
+    );
+  }
 
-      await supabase.from('documents').update({ status: 'processed' }).eq('id', validatedData.document_id);
-      setPendingValidation(null);
-      loadData();
-    } catch (error) {
-      console.error('Error saving data:', error);
-      alert('אירעה שגיאה בשמירת הנתונים');
-    }
-  };
-
-  // ... שאר ה-JSX נשאר אותו דבר (StatCards, Table וכו')
-  // הוסף כאן את ה-Return של ה-JSX המקורי שלך
   return (
-    <div dir="rtl" className="min-h-screen bg-gray-50">
-       {/* UI Code here... */}
-       {/* (שים לב להשתמש בקוד ה-UI מהקובץ הקודם ששלחת לי) */}
-       <nav className="bg-white shadow-sm">...</nav>
-       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">...</main>
-       {pendingValidation && (
-         <ValidationForm
-           analysis={pendingValidation.analysis}
-           onConfirm={handleValidationConfirm}
-           onCancel={() => setPendingValidation(null)}
-         />
-       )}
+    <div dir="rtl" className="min-h-screen bg-gray-50 font-sans">
+      <nav className="bg-white shadow-sm border-b border-gray-200">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex justify-between items-center">
+          <div className="flex items-center gap-2">
+            <Shield className="w-8 h-8 text-blue-600" />
+            <span className="text-xl font-bold text-gray-900">פוליסה</span>
+          </div>
+          <button 
+            onClick={() => signOut()}
+            className="flex items-center gap-2 text-gray-600 hover:text-red-600 transition-colors"
+          >
+            <LogOut className="w-5 h-5" />
+            <span>התנתק</span>
+          </button>
+        </div>
+      </nav>
+
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+        <header className="mb-10">
+          <h1 className="text-3xl font-extrabold text-gray-900 mb-2">שלום, נגה</h1>
+          <p className="text-gray-600 text-lg">נהל את הפוליסות שלך ובדוק היכן ניתן לחסוך בעמלות.</p>
+        </header>
+
+        <div className="bg-white rounded-2xl shadow-xl p-8 border border-gray-100 mb-10">
+          <h2 className="text-xl font-bold text-gray-900 mb-6 flex items-center gap-2">
+            <Upload className="w-6 h-6 text-blue-500" />
+            העלאת דוח פוליסה חדש
+          </h2>
+          
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="col-span-2">
+              <label className="block text-sm font-medium text-gray-700 mb-2">סוג הקופה / ביטוח</label>
+              <select 
+                value={selectedType}
+                onChange={(e) => setSelectedType(e.target.value as any)}
+                className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-gray-50 transition-all"
+              >
+                <option value="pension">קרן פנסיה</option>
+                <option value="insurance">ביטוח מנהלים / חיים</option>
+                <option value="savings">קופת גמל / השתלמות</option>
+              </select>
+            </div>
+            
+            <div className="flex items-end">
+              <label className="w-full flex flex-col items-center px-4 py-3 bg-blue-600 text-white rounded-lg shadow-md tracking-wide uppercase border border-blue cursor-pointer hover:bg-blue-700 transition-all gap-2">
+                {uploading ? <div className="animate-spin h-5 w-5 border-2 border-white border-t-transparent rounded-full" /> : <Upload className="w-5 h-5" />}
+                <span className="text-base font-semibold">{uploading ? 'מעלה...' : 'בחר קובץ PDF'}</span>
+                <input type="file" className="hidden" accept=".pdf" onChange={handleFileUpload} disabled={uploading} />
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <section>
+          <h2 className="text-xl font-bold text-gray-900 mb-6 flex items-center gap-2">
+            <FileText className="w-6 h-6 text-blue-500" />
+            המסמכים שלי
+          </h2>
+          
+          {documents.length === 0 ? (
+            <div className="bg-white rounded-xl p-12 text-center border-2 border-dashed border-gray-200">
+              <FileText className="w-12 h-12 text-gray-300 mx-auto mb-4" />
+              <p className="text-gray-500 text-lg">עדיין לא הועלו מסמכים. העלה את הדוח הראשון שלך למעלה.</p>
+            </div>
+          ) : (
+            <div className="bg-white shadow-lg rounded-xl overflow-hidden border border-gray-100">
+              <table className="min-w-full divide-y divide-gray-200">
+                <thead className="bg-gray-50">
+                  <tr>
+                    <th className="px-6 py-4 text-right text-xs font-bold text-gray-500 uppercase tracking-wider">שם קובץ</th>
+                    <th className="px-6 py-4 text-right text-xs font-bold text-gray-500 uppercase tracking-wider">סוג</th>
+                    <th className="px-6 py-4 text-right text-xs font-bold text-gray-500 uppercase tracking-wider">סטטוס</th>
+                    <th className="px-6 py-4 text-right text-xs font-bold text-gray-500 uppercase tracking-wider">פעולות</th>
+                  </tr>
+                </thead>
+                <tbody className="bg-white divide-y divide-gray-200">
+                  {documents.map((doc) => (
+                    <tr key={doc.id} className="hover:bg-gray-50 transition-colors">
+                      <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{doc.name}</td>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-600">{doc.type === 'pension' ? 'פנסיה' : doc.type === 'insurance' ? 'ביטוח' : 'גמל'}</td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <span className={`px-3 py-1 inline-flex text-xs leading-5 font-semibold rounded-full ${doc.status === 'processed' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}`}>
+                          {doc.status === 'processed' ? 'נותח' : 'בטיפול'}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
+                        <button 
+                          onClick={() => onViewResults(doc.id)}
+                          className="text-blue-600 hover:text-blue-900 font-bold"
+                        >
+                          צפה בתוצאות
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </main>
     </div>
   );
 }
-
-// StatCard Component...
