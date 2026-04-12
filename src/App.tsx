@@ -13,31 +13,36 @@ function AppContent() {
   const { user, loading } = useAuth();
   const [currentPage, setCurrentPage] = useState<Page>('landing');
   const [selectedDocumentId, setSelectedDocumentId] = useState<string | null>(null);
+  
+  // משתנה עזר למניעת קפיצות טעינה לאחר הטעינה הראשונית
+  const [hasFinishedInitialLoad, setHasFinishedInitialLoad] = useState(false);
 
-  // לוגיקת ניווט אקטיבית
   useEffect(() => {
     if (!loading) {
+      setHasFinishedInitialLoad(true);
+      
       if (user) {
-        // אם מחובר ובדפים הלא נכונים - דחוף לדשבורד
+        // אם מחובר ובדף נחיתה/לוגין - רק אז תעביר לדשבורד
         if (currentPage === 'landing' || currentPage === 'login' || currentPage === 'register') {
-          console.log("User detected, redirecting to dashboard...");
+          console.log("User detected, moving to dashboard");
           setCurrentPage('dashboard');
         }
       } else {
-        // אם לא מחובר ובדפים פנימיים - החזר לנחיתה
-        if (currentPage === 'dashboard' || currentPage === 'results' || currentPage === 'alerts') {
+        // אם לא מחובר ובדף פנימי - החזר לנחיתה
+        if (['dashboard', 'results', 'alerts'].includes(currentPage)) {
           setCurrentPage('landing');
         }
       }
     }
-  }, [user, loading, currentPage]);
+  }, [user, loading]); // הסרנו את currentPage מהתלויות כדי למנוע לולאת רענון
 
-  if (loading) {
+  // הצגת Spinner רק בטעינה הראשונה של האתר
+  if (loading && !hasFinishedInitialLoad) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center" dir="rtl">
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
-          <p className="text-gray-600">טוען נתונים...</p>
+          <p className="text-gray-600 font-medium">מתחבר למערכת...</p>
         </div>
       </div>
     );
@@ -52,9 +57,8 @@ function AppContent() {
     setCurrentPage('alerts');
   };
 
-  // פונקציית עזר למניעת דף ריק - Fallback
   const renderCurrentPage = () => {
-    console.log("Rendering page:", currentPage); // לוג לדיבאג
+    console.log("Current App State:", { currentPage, user: !!user });
     
     switch (currentPage) {
       case 'login':
