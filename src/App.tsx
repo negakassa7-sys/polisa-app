@@ -14,27 +14,27 @@ function AppContent() {
   const [currentPage, setCurrentPage] = useState<Page>('landing');
   const [selectedDocumentId, setSelectedDocumentId] = useState<string | null>(null);
   
-  // משתנה עזר למניעת קפיצות טעינה לאחר הטעינה הראשונית
+  // מניעת מסך טעינה קופץ אחרי הכניסה הראשונית
   const [hasFinishedInitialLoad, setHasFinishedInitialLoad] = useState(false);
 
   useEffect(() => {
     if (!loading) {
       setHasFinishedInitialLoad(true);
       
+      // לוגיקת ניווט מבוססת הרשאות בלבד
       if (user) {
-        // אם מחובר ובדף נחיתה/לוגין - רק אז תעביר לדשבורד
-        if (currentPage === 'landing' || currentPage === 'login' || currentPage === 'register') {
-          console.log("User detected, moving to dashboard");
+        // אם המשתמש מחובר והוא בדף נחיתה/רישום - רק אז נעביר אותו פנימה
+        if (['landing', 'login', 'register'].includes(currentPage)) {
           setCurrentPage('dashboard');
         }
       } else {
-        // אם לא מחובר ובדף פנימי - החזר לנחיתה
+        // אם המשתמש התנתק - נחזיר אותו לנחיתה
         if (['dashboard', 'results', 'alerts'].includes(currentPage)) {
           setCurrentPage('landing');
         }
       }
     }
-  }, [user, loading]); // הסרנו את currentPage מהתלויות כדי למנוע לולאת רענון
+  }, [user, loading]); // הסרנו את currentPage מהתלויות כדי לעצור את הלולאה
 
   // הצגת Spinner רק בטעינה הראשונה של האתר
   if (loading && !hasFinishedInitialLoad) {
@@ -57,9 +57,8 @@ function AppContent() {
     setCurrentPage('alerts');
   };
 
+  // פונקציית הרינדור - מקובעת למניעת קפיצות
   const renderCurrentPage = () => {
-    console.log("Current App State:", { currentPage, user: !!user });
-    
     switch (currentPage) {
       case 'login':
         return <LoginPage onBack={() => setCurrentPage('landing')} onRegister={() => setCurrentPage('register')} />;
@@ -68,9 +67,11 @@ function AppContent() {
       case 'dashboard':
         return <Dashboard onViewResults={handleViewResults} onViewAlerts={handleViewAlerts} />;
       case 'results':
-        return selectedDocumentId ? 
-          <ResultsPage documentId={selectedDocumentId} onBack={() => setCurrentPage('dashboard')} /> : 
-          <Dashboard onViewResults={handleViewResults} onViewAlerts={handleViewAlerts} />;
+        // תיקון קריטי: אם אין ID, נחזור לדשבורד בשקט בלי רענון
+        if (!selectedDocumentId) {
+          return <Dashboard onViewResults={handleViewResults} onViewAlerts={handleViewAlerts} />;
+        }
+        return <ResultsPage documentId={selectedDocumentId} onBack={() => setCurrentPage('dashboard')} />;
       case 'alerts':
         return <AlertsPage onBack={() => setCurrentPage('dashboard')} onViewResult={handleViewResults} />;
       case 'landing':
@@ -80,7 +81,7 @@ function AppContent() {
   };
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen bg-white">
       {renderCurrentPage()}
     </div>
   );
