@@ -21,7 +21,7 @@ Deno.serve(async (req: Request) => {
   headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   headers.set(
     "Content-Security-Policy",
-    "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self' https://ioxxjqmsjpmphtusrswe.supabase.co https://api.anthropic.com; frame-ancestors 'self';"
+    "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self' https://mpbqhnbrlzjlosqinofp.supabase.co https://api.anthropic.com; frame-ancestors 'self';"
   );
 
   return new Response(response.body, {
